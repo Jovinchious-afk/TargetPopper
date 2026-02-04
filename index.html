@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Target Popper - Browser Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+        }
+
+        .game-container {
+            background: white;
+            border-radius: 15px;
+            padding: 20px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+            max-width: 800px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 20px;
+            font-size: 2.5em;
+        }
+
+        .ui-panel {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+            padding: 15px;
+            background: #f5f5f5;
+            border-radius: 10px;
+        }
+
+        .ui-item {
+            text-align: center;
+        }
+
+        .ui-label {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .ui-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .timer { color: #e74c3c; }
+        .bullets { color: #e67e22; }
+
+        .canvas-wrap {
+            position: relative;
+            display: inline-block;
+        }
+
+        /* Sniper scope cursor: crosshair at center = exact firing point (16,16) */
+        #gameCanvas {
+            display: block;
+            border: 3px solid #333;
+            border-radius: 10px;
+            cursor: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="none" stroke="%23222" stroke-width="2"/><circle cx="16" cy="16" r="6" fill="none" stroke="%23333" stroke-width="1"/><line x1="16" y1="2" x2="16" y2="10" stroke="%23fff" stroke-width="1.5"/><line x1="16" y1="22" x2="16" y2="30" stroke="%23fff" stroke-width="1.5"/><line x1="2" y1="16" x2="10" y2="16" stroke="%23fff" stroke-width="1.5"/><line x1="22" y1="16" x2="30" y2="16" stroke="%23fff" stroke-width="1.5"/><circle cx="16" cy="16" r="1.5" fill="%23e74c3c"/></svg>') 16 16, crosshair;
+            margin: 0 auto;
+        }
+
+        /* Click feedback: flash overlay */
+        .click-flash {
+            position: absolute;
+            left: 0;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            background: radial-gradient(circle at var(--click-x, 50%) var(--click-y, 50%), rgba(255,200,0,0.4) 0%, transparent 40%);
+            opacity: 0;
+            border-radius: 7px;
+        }
+
+        .click-flash.animate {
+            animation: clickFlash 0.25s ease-out forwards;
+        }
+
+        @keyframes clickFlash {
+            0% { opacity: 1; transform: scale(0.5); }
+            100% { opacity: 0; transform: scale(1.5); }
+        }
+
+        .controls {
+            text-align: center;
+            margin-top: 20px;
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 1.1em;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 25px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+        }
+
+        button:hover {
+            background: #5568d3;
+            transform: scale(1.05);
+        }
+
+        button:active { transform: scale(0.95); }
+
+        button.restart-level {
+            background: #e67e22;
+        }
+        button.restart-level:hover {
+            background: #d35400;
+        }
+
+        .game-over {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 1.5em;
+            color: #e74c3c;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Target Popper</h1>
+
+        <div class="ui-panel">
+            <div class="ui-item">
+                <div class="ui-label">Level</div>
+                <div class="ui-value" id="level">1</div>
+            </div>
+            <div class="ui-item">
+                <div class="ui-label">Theme</div>
+                <div class="ui-value" id="themeName">—</div>
+            </div>
+            <div class="ui-item">
+                <div class="ui-label">Hits</div>
+                <div class="ui-value" id="hitsDisplay">0 / 3</div>
+            </div>
+            <div class="ui-item">
+                <div class="ui-label">Bullets</div>
+                <div class="ui-value bullets" id="bullets">5</div>
+            </div>
+            <div class="ui-item">
+                <div class="ui-label">Time</div>
+                <div class="ui-value timer" id="timer">30</div>
+            </div>
+        </div>
+
+        <div class="canvas-wrap">
+            <canvas id="gameCanvas" width="750" height="500"></canvas>
+            <div class="click-flash" id="clickFlash"></div>
+        </div>
+
+        <div class="controls">
+            <button id="restartGameBtn">Start Game</button>
+            <button id="restartLevelBtn" class="restart-level">Restart Level</button>
+        </div>
+
+        <div class="game-over" id="gameOver"></div>
+    </div>
+
+    <script>
+        // ============================================
+        // TARGET POPPER - UPDATED GAME
+        // Levels: 10 themed environments, stickman run cycle,
+        // 3 hits per level, 5 bullets per level, gun cursor, themed audio.
+        // ============================================
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // --- Game state ---
+        let gameState = 'menu'; // 'menu' | 'playing' | 'levelFail' | 'gameOver'
+        let level = 1;
+        const HITS_NEEDED = 3;
+        const BULLETS_PER_LEVEL = 5;
+        let hitsMade = 0;
+        let bulletsLeft = 5;
+        let timeLeft = 30;
+        let gameTimer = null;
+
+        // --- Level themes: name, background draw fn, obstacle definitions ---
+        const LEVEL_THEMES = [
+            {
+                name: 'Park',
+                bg: drawParkBg,
+                obstacles: () => getParkObstacles()
+            },
+            {
+                name: 'Street',
+                bg: drawStreetBg,
+                obstacles: () => getStreetObstacles()
+            },
+            {
+                name: 'Apartment',
+                bg: drawApartmentBg,
+                obstacles: () => getApartmentObstacles()
+            },
+            {
+                name: 'Office',
+                bg: drawOfficeBg,
+                obstacles: () => getOfficeObstacles()
+            },
+            {
+                name: 'Construction',
+                bg: drawConstructionBg,
+                obstacles: () => getConstructionObstacles()
+            },
+            {
+                name: 'Stadium',
+                bg: drawStadiumBg,
+                obstacles: () => getStadiumObstacles()
+            },
+            {
+                name: 'Landfill',
+                bg: drawLandfillBg,
+                obstacles: () => getLandfillObstacles()
+            },
+            {
+                name: 'Forest',
+                bg: drawForestBg,
+                obstacles: () => getForestObstacles()
+            },
+            {
+                name: 'Museum',
+                bg: drawMuseumBg,
+                obstacles: () => getMuseumObstacles()
+            },
+            {
+                name: 'Final Arena',
+                bg: drawArenaBg,
+                obstacles: () => getArenaObstacles()
+            }
+        ];
+
+        // Difficulty per level (index 0 = level 1)
+        const levelConfig = {
+            timeLimit: [30, 28, 26, 24, 22, 20, 18, 16, 14, 12],
+            targetSize: [72, 68, 64, 60, 56, 52, 48, 44, 40, 36],
+            targetSpeed: [2.2, 2.6, 3, 3.4, 3.8, 4.2, 4.6, 5, 5.5, 6],
+            visibleDuration: [2200, 2000, 1800, 1600, 1400, 1200, 1000, 900, 800, 700]
+        };
+
+        let obstacles = [];
+        let audioContext = null;
+
+        // --- Target: stickman runner ---
+        let target = {
+            x: 0,
+            y: 0,
+            size: 72,
+            visible: true,
+            visibleTimer: 0,
+            visibleDuration: 2200,
+            speed: 2.2,
+            vx: 0,
+            vy: 0,
+            lastDirChange: 0,
+            dirChangeInterval: 1200,
+            walkPhase: 0  // 0..2*PI for sinusoidal walk cycle
+        };
+
+        // --- Click feedback ---
+        function triggerClickFlash(clientX, clientY) {
+            const wrap = document.querySelector('.canvas-wrap');
+            const flash = document.getElementById('clickFlash');
+            if (!wrap || !flash) return;
+            const rect = wrap.getBoundingClientRect();
+            const x = ((clientX - rect.left) / rect.width) * 100;
+            const y = ((clientY - rect.top) / rect.height) * 100;
+            flash.style.setProperty('--click-x', x + '%');
+            flash.style.setProperty('--click-y', y + '%');
+            flash.classList.remove('animate');
+            flash.offsetHeight;
+            flash.classList.add('animate');
+            setTimeout(() => flash.classList.remove('animate'), 280);
+        }
+
+        // ============================================
+        // LEVEL BACKGROUNDS (simple shapes, no assets)
+        // ============================================
+
+        function drawParkBg() {
+            const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            g.addColorStop(0, '#87CEEB');
+            g.addColorStop(0.6, '#98D98E');
+            g.addColorStop(1, '#228B22');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            // Trees (simple circles)
+            ctx.fillStyle = '#2d5a27';
+            [[100, 380], [250, 420], [600, 400], [700, 350]].forEach(([x, y]) => {
+                ctx.beginPath();
+                ctx.arc(x, y, 50, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        function drawStreetBg() {
+            ctx.fillStyle = '#708090';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#4a4a4a';
+            ctx.fillRect(0, canvas.height * 0.6, canvas.width, canvas.height * 0.4);
+            ctx.fillStyle = '#FFD700';
+            ctx.setLineDash([20, 20]);
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height * 0.5 + 20);
+            ctx.lineTo(canvas.width, canvas.height * 0.5 + 20);
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
+
+        function drawApartmentBg() {
+            const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            g.addColorStop(0, '#87CEEB');
+            g.addColorStop(0.5, '#E8E8E8');
+            g.addColorStop(1, '#8B7355');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#D2B48C';
+            for (let row = 0; row < 3; row++) {
+                for (let col = 0; col < 5; col++) {
+                    ctx.fillRect(80 + col * 150, 80 + row * 120, 100, 80);
+                }
+            }
+        }
+
+        function drawOfficeBg() {
+            ctx.fillStyle = '#F5F5DC';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#DEB887';
+            ctx.fillRect(0, canvas.height - 80, canvas.width, 80);
+            ctx.fillStyle = '#4682B4';
+            for (let i = 0; i < 6; i++) {
+                ctx.fillRect(50 + i * 120, 50, 80, 200);
+            }
+        }
+
+        function drawConstructionBg() {
+            ctx.fillStyle = '#CD853F';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(0, canvas.height - 100, canvas.width, 100);
+            ctx.fillStyle = '#A0522D';
+            ctx.fillRect(100, 200, 30, 300);
+            ctx.fillRect(600, 150, 30, 350);
+        }
+
+        function drawStadiumBg() {
+            const g = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 0, canvas.width/2, canvas.height/2, 400);
+            g.addColorStop(0, '#228B22');
+            g.addColorStop(0.7, '#006400');
+            g.addColorStop(1, '#2d5a27');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#FFF';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(80, 80, canvas.width - 160, canvas.height - 160);
+        }
+
+        function drawLandfillBg() {
+            ctx.fillStyle = '#556B2F';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#6B8E23';
+            for (let i = 0; i < 15; i++) {
+                ctx.beginPath();
+                ctx.arc(Math.random() * canvas.width, Math.random() * canvas.height, 25 + Math.random() * 30, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.fillStyle = '#808080';
+            ctx.fillRect(200, 300, 120, 80);
+            ctx.fillRect(450, 150, 100, 60);
+        }
+
+        function drawForestBg() {
+            const g = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            g.addColorStop(0, '#1a3d1a');
+            g.addColorStop(0.5, '#2d5a27');
+            g.addColorStop(1, '#1a2f1a');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#0d2d0d';
+            for (let i = 0; i < 20; i++) {
+                const x = (i * 47) % canvas.width;
+                const y = 80 + (i * 31) % (canvas.height - 160);
+                ctx.beginPath();
+                ctx.arc(x, y, 35 + (i % 3) * 15, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawMuseumBg() {
+            ctx.fillStyle = '#D4C4A8';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#8B6914';
+            ctx.fillRect(0, 0, canvas.width, 60);
+            ctx.fillStyle = '#5C4033';
+            ctx.fillRect(50, 100, 200, 300);
+            ctx.fillRect(500, 80, 200, 320);
+            ctx.fillStyle = '#2F4F4F';
+            ctx.fillRect(280, 120, 180, 200);
+        }
+
+        function drawArenaBg() {
+            const g = ctx.createRadialGradient(canvas.width/2, canvas.height/2, 0, canvas.width/2, canvas.height/2, 500);
+            g.addColorStop(0, '#2c1810');
+            g.addColorStop(0.6, '#1a0f0a');
+            g.addColorStop(1, '#0a0505');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.strokeStyle = '#8B0000';
+            ctx.lineWidth = 6;
+            ctx.strokeRect(40, 40, canvas.width - 80, canvas.height - 80);
+            ctx.strokeStyle = '#444';
+            ctx.strokeRect(60, 60, canvas.width - 120, canvas.height - 120);
+        }
+
+        // ============================================
+        // THEMED OBSTACLES (block line-of-sight)
+        // Each returns array of { x, y, width, height, draw?(ctx) }.
+        // If draw is provided, use it; else default filled rect.
+        // ============================================
+
+        function getParkObstacles() {
+            return [
+                { x: 150, y: 320, width: 90, height: 100, color: '#2d5a27', stroke: '#1a3519' },
+                { x: 400, y: 350, width: 100, height: 90, color: '#2d5a27', stroke: '#1a3519' },
+                { x: 580, y: 300, width: 80, height: 120, color: '#8B4513', stroke: '#654321' }
+            ];
+        }
+
+        function getStreetObstacles() {
+            return [
+                { x: 80, y: 200, width: 120, height: 80, color: '#4a4a4a', stroke: '#333' },
+                { x: 350, y: 180, width: 100, height: 100, color: '#2f2f2f', stroke: '#1a1a1a' },
+                { x: 550, y: 220, width: 110, height: 70, color: '#5a5a5a', stroke: '#444' }
+            ];
+        }
+
+        function getApartmentObstacles() {
+            return [
+                { x: 100, y: 100, width: 120, height: 100 },
+                { x: 400, y: 120, width: 100, height: 90 },
+                { x: 550, y: 100, width: 130, height: 100 },
+                { x: 200, y: 250, width: 100, height: 80 }
+            ];
+        }
+
+        function getOfficeObstacles() {
+            return [
+                { x: 60, y: 60, width: 90, height: 180 },
+                { x: 300, y: 50, width: 100, height: 200 },
+                { x: 520, y: 60, width: 90, height: 190 },
+                { x: 180, y: 100, width: 80, height: 150 },
+                { x: 420, y: 100, width: 80, height: 150 }
+            ];
+        }
+
+        function getConstructionObstacles() {
+            return [
+                { x: 80, y: 250, width: 100, height: 120 },
+                { x: 280, y: 300, width: 140, height: 100 },
+                { x: 500, y: 200, width: 120, height: 130 },
+                { x: 620, y: 280, width: 100, height: 110 }
+            ];
+        }
+
+        function getStadiumObstacles() {
+            return [
+                { x: 120, y: 120, width: 100, height: 90 },
+                { x: 350, y: 100, width: 120, height: 100 },
+                { x: 530, y: 120, width: 100, height: 90 },
+                { x: 250, y: 280, width: 90, height: 80 },
+                { x: 450, y: 290, width: 100, height: 80 }
+            ];
+        }
+
+        function getLandfillObstacles() {
+            return [
+                { x: 100, y: 150, width: 130, height: 100 },
+                { x: 320, y: 200, width: 110, height: 120 },
+                { x: 520, y: 160, width: 120, height: 100 },
+                { x: 180, y: 320, width: 100, height: 90 },
+                { x: 450, y: 340, width: 110, height: 80 },
+                { x: 280, y: 80, width: 90, height: 70 }
+            ];
+        }
+
+        function getForestObstacles() {
+            return [
+                { x: 80, y: 100, width: 100, height: 120 },
+                { x: 250, y: 180, width: 110, height: 100 },
+                { x: 480, y: 120, width: 100, height: 130 },
+                { x: 600, y: 250, width: 90, height: 110 },
+                { x: 150, y: 320, width: 100, height: 90 },
+                { x: 380, y: 350, width: 110, height: 100 }
+            ];
+        }
+
+        function getMuseumObstacles() {
+            return [
+                { x: 60, y: 110, width: 190, height: 280 },
+                { x: 510, y: 90, width: 190, height: 300 },
+                { x: 290, y: 130, width: 160, height: 180 },
+                { x: 270, y: 350, width: 200, height: 80 }
+            ];
+        }
+
+        function getArenaObstacles() {
+            return [
+                { x: 80, y: 80, width: 120, height: 100 },
+                { x: 550, y: 80, width: 120, height: 100 },
+                { x: 80, y: 320, width: 120, height: 100 },
+                { x: 550, y: 320, width: 120, height: 100 },
+                { x: 280, y: 150, width: 180, height: 80 },
+                { x: 250, y: 280, width: 240, height: 90 }
+            ];
+        }
+
+        function loadLevelObstacles() {
+            const theme = LEVEL_THEMES[level - 1];
+            obstacles = theme ? theme.obstacles() : [];
+        }
+
+        function drawObstacles() {
+            obstacles.forEach(ob => {
+                ctx.fillStyle = ob.color || '#5C4033';
+                ctx.strokeStyle = ob.stroke || '#3d2a1f';
+                ctx.lineWidth = 2;
+                if (ob.draw) {
+                    ob.draw(ctx);
+                } else {
+                    ctx.fillRect(ob.x, ob.y, ob.width, ob.height);
+                    ctx.strokeRect(ob.x, ob.y, ob.width, ob.height);
+                }
+            });
+        }
+
+        function isBehindObstacle(x, y) {
+            for (const ob of obstacles) {
+                if (x >= ob.x && x <= ob.x + ob.width && y >= ob.y && y <= ob.y + ob.height) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // ============================================
+        // RUNNER: 80yo, black jacket, white shirt, red tie, medium orange hair, thicker build. No target rings.
+        // ============================================
+
+        function drawStickmanRunner(x, y, size, walkPhase, facingRight) {
+            ctx.save();
+            const dir = facingRight ? 1 : -1;
+            const scale = size / 72;
+            const thighY = y + 12 * scale; // slightly lower for thicker body
+
+            // --- Legs (black trousers), sinusoidal walk ---
+            const legSwing = Math.sin(walkPhase) * 0.5;
+            const legSwing2 = Math.sin(walkPhase + Math.PI) * 0.5;
+            const legLen = 24 * scale;
+            ctx.strokeStyle = '#1a1a1a';
+            ctx.lineWidth = Math.max(2.5, 4 * scale);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(x - 6 * scale * dir, thighY);
+            ctx.lineTo(x - 6 * scale * dir + dir * legLen * Math.cos(legSwing), thighY + legLen * Math.sin(legSwing));
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x + 6 * scale * dir, thighY);
+            ctx.lineTo(x + 6 * scale * dir + dir * legLen * Math.cos(legSwing2), thighY + legLen * Math.sin(legSwing2));
+            ctx.stroke();
+
+            // --- Thicker torso: black jacket (rounded rect) ---
+            const torsoW = 28 * scale;
+            const torsoH = 32 * scale;
+            const torsoTop = y - 22 * scale;
+            ctx.fillStyle = '#1a1a1a';
+            ctx.strokeStyle = '#0d0d0d';
+            ctx.lineWidth = 1;
+            roundRect(ctx, x - torsoW / 2, torsoTop, torsoW, torsoH, 6 * scale);
+            ctx.fill();
+            ctx.stroke();
+
+            // --- White shirt collar (visible at neck) ---
+            ctx.fillStyle = '#FFF';
+            ctx.beginPath();
+            ctx.ellipse(x, torsoTop + 8 * scale, 10 * scale, 6 * scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ddd';
+            ctx.stroke();
+
+            // --- Red tie (down the center) ---
+            ctx.fillStyle = '#C41E3A';
+            ctx.beginPath();
+            ctx.moveTo(x, torsoTop + 10 * scale);
+            ctx.lineTo(x - 3 * scale, thighY - 2 * scale);
+            ctx.lineTo(x + 3 * scale, thighY - 2 * scale);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#8B0000';
+            ctx.beginPath();
+            ctx.ellipse(x, torsoTop + 12 * scale, 4 * scale, 5 * scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // --- Arms (jacket sleeves), pump opposite to legs ---
+            const armSwing = Math.sin(walkPhase + Math.PI) * 0.55;
+            const armSwing2 = Math.sin(walkPhase) * 0.55;
+            const armLen = 18 * scale;
+            ctx.strokeStyle = '#1a1a1a';
+            ctx.lineWidth = Math.max(2.5, 4 * scale);
+            ctx.beginPath();
+            ctx.moveTo(x - 10 * scale * dir, y - 14 * scale);
+            ctx.lineTo(x - 10 * scale * dir + dir * armLen * Math.cos(armSwing2), y - 14 * scale + armLen * Math.sin(armSwing2));
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(x + 10 * scale * dir, y - 14 * scale);
+            ctx.lineTo(x + 10 * scale * dir + dir * armLen * Math.cos(armSwing), y - 14 * scale + armLen * Math.sin(armSwing));
+            ctx.stroke();
+
+            // --- Head (slightly larger, elder look) ---
+            ctx.fillStyle = '#FFDBAC';
+            ctx.beginPath();
+            ctx.arc(x, y - 30 * scale, 11 * scale, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#e8c9a8';
+            ctx.lineWidth = 1;
+            ctx.stroke();
+
+            // --- Medium-length orange hair (sides and top, not just a cap) ---
+            ctx.fillStyle = '#FF8C00';
+            ctx.beginPath();
+            ctx.ellipse(x, y - 34 * scale, 12 * scale, 10 * scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(x - 10 * scale, y - 30 * scale, 5 * scale, 9 * scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(x + 10 * scale, y - 30 * scale, 5 * scale, 9 * scale, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // --- Face: eyes and simple wrinkles (elder) ---
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(x - 4 * scale, y - 31 * scale, 2 * scale, 0, Math.PI * 2);
+            ctx.arc(x + 4 * scale, y - 31 * scale, 2 * scale, 0, Math.PI * 2);
+            ctx.fillStyle = '#333';
+            ctx.fill();
+            ctx.strokeStyle = '#444';
+            ctx.lineWidth = 0.8;
+            // Short wrinkle lines
+            ctx.beginPath();
+            ctx.moveTo(x - 8 * scale, y - 35 * scale);
+            ctx.lineTo(x - 5 * scale, y - 33 * scale);
+            ctx.moveTo(x + 5 * scale, y - 33 * scale);
+            ctx.lineTo(x + 8 * scale, y - 35 * scale);
+            ctx.moveTo(x, y - 26 * scale);
+            ctx.lineTo(x, y - 24 * scale);
+            ctx.stroke();
+
+            ctx.restore();
+        }
+
+        function roundRect(ctx, x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.lineTo(x + w - r, y);
+            ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+            ctx.lineTo(x + w, y + h - r);
+            ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+            ctx.lineTo(x + r, y + h);
+            ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+            ctx.lineTo(x, y + r);
+            ctx.quadraticCurveTo(x, y, x + r, y);
+            ctx.closePath();
+        }
+
+        function initTarget() {
+            let attempts = 0;
+            do {
+                target.x = target.size + Math.random() * (canvas.width - target.size * 2);
+                target.y = target.size + Math.random() * (canvas.height - target.size * 2);
+                attempts++;
+            } while (isBehindObstacle(target.x, target.y) && attempts < 50);
+
+            const angle = Math.random() * Math.PI * 2;
+            target.vx = Math.cos(angle) * target.speed;
+            target.vy = Math.sin(angle) * target.speed;
+            target.visible = true;
+            target.visibleTimer = Date.now();
+            target.walkPhase = Math.random() * Math.PI * 2;
+        }
+
+        function updateTarget(dt) {
+            const now = Date.now();
+            target.walkPhase += (dt / 120) * Math.PI * 2;
+            if (target.walkPhase > Math.PI * 2) target.walkPhase -= Math.PI * 2;
+
+            if (now - target.visibleTimer > target.visibleDuration) {
+                target.visible = !target.visible;
+                target.visibleTimer = now;
+                if (target.visible) initTarget();
+            }
+
+            if (!target.visible) return;
+
+            if (now - target.lastDirChange > target.dirChangeInterval) {
+                const angle = Math.random() * Math.PI * 2;
+                target.vx = Math.cos(angle) * target.speed;
+                target.vy = Math.sin(angle) * target.speed;
+                target.lastDirChange = now;
+            }
+
+            target.x += target.vx;
+            target.y += target.vy;
+
+            if (target.x - target.size / 2 < 0 || target.x + target.size / 2 > canvas.width) {
+                target.vx = -target.vx;
+                target.x = Math.max(target.size / 2, Math.min(canvas.width - target.size / 2, target.x));
+            }
+            if (target.y - target.size / 2 < 0 || target.y + target.size / 2 > canvas.height) {
+                target.vy = -target.vy;
+                target.y = Math.max(target.size / 2, Math.min(canvas.height - target.size / 2, target.y));
+            }
+        }
+
+        function checkHit(mouseX, mouseY) {
+            if (!target.visible) return false;
+            const dist = Math.sqrt((mouseX - target.x) ** 2 + (mouseY - target.y) ** 2);
+            return dist < target.size / 2;
+        }
+
+        // ============================================
+        // AUDIO: wounded (hit) + miss (blank/space)
+        // ============================================
+
+        function initAudio() {
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            } catch (e) {
+                console.log('Audio not supported');
+            }
+        }
+
+        // Hit: impact thud + short pained grunt (clear and distinct)
+        function playWoundedSound() {
+            if (!audioContext) return;
+            const t = audioContext.currentTime;
+            // Soft impact thud (low frequency burst)
+            const thud = audioContext.createOscillator();
+            const thudGain = audioContext.createGain();
+            thud.connect(thudGain);
+            thudGain.connect(audioContext.destination);
+            thud.type = 'sine';
+            thud.frequency.setValueAtTime(90, t);
+            thud.frequency.exponentialRampToValueAtTime(40, t + 0.08);
+            thudGain.gain.setValueAtTime(0.2, t);
+            thudGain.gain.exponentialRampToValueAtTime(0.01, t + 0.1);
+            thud.start(t);
+            thud.stop(t + 0.1);
+            // Short pained "ugh" (soft, mid-low)
+            const grunt = audioContext.createOscillator();
+            const gruntGain = audioContext.createGain();
+            grunt.connect(gruntGain);
+            gruntGain.connect(audioContext.destination);
+            grunt.type = 'triangle';
+            grunt.frequency.setValueAtTime(140, t + 0.05);
+            grunt.frequency.exponentialRampToValueAtTime(80, t + 0.25);
+            gruntGain.gain.setValueAtTime(0, t);
+            gruntGain.gain.linearRampToValueAtTime(0.12, t + 0.06);
+            gruntGain.gain.exponentialRampToValueAtTime(0.01, t + 0.3);
+            grunt.start(t + 0.05);
+            grunt.stop(t + 0.3);
+        }
+
+        // Miss: dry trigger click (sharp, short) + faint whizz so it's clearly a missed shot
+        function playMissSound() {
+            if (!audioContext) return;
+            const t = audioContext.currentTime;
+            // Sharp click (high transient)
+            const click = audioContext.createOscillator();
+            const clickGain = audioContext.createGain();
+            click.connect(clickGain);
+            clickGain.connect(audioContext.destination);
+            click.type = 'square';
+            click.frequency.setValueAtTime(1200, t);
+            click.frequency.exponentialRampToValueAtTime(400, t + 0.03);
+            clickGain.gain.setValueAtTime(0.08, t);
+            clickGain.gain.exponentialRampToValueAtTime(0.01, t + 0.04);
+            click.start(t);
+            click.stop(t + 0.04);
+            // Faint "whizz" (bullet passing)
+            const whizz = audioContext.createOscillator();
+            const whizzGain = audioContext.createGain();
+            whizz.connect(whizzGain);
+            whizzGain.connect(audioContext.destination);
+            whizz.type = 'sine';
+            whizz.frequency.setValueAtTime(600, t);
+            whizz.frequency.linearRampToValueAtTime(1200, t + 0.15);
+            whizzGain.gain.setValueAtTime(0.03, t);
+            whizzGain.gain.linearRampToValueAtTime(0.01, t + 0.15);
+            whizz.start(t);
+            whizz.stop(t + 0.15);
+        }
+
+        // ============================================
+        // LEVEL / GAME FLOW
+        // ============================================
+
+        function applyLevelConfig() {
+            const i = level - 1;
+            timeLeft = levelConfig.timeLimit[i];
+            target.size = levelConfig.targetSize[i];
+            target.speed = levelConfig.targetSpeed[i];
+            target.visibleDuration = levelConfig.visibleDuration[i];
+        }
+
+        function startLevel() {
+            hitsMade = 0;
+            bulletsLeft = BULLETS_PER_LEVEL;
+            applyLevelConfig();
+            loadLevelObstacles();
+            initTarget();
+            gameState = 'playing';
+            updateUI();
+        }
+
+        function updateUI() {
+            document.getElementById('level').textContent = level;
+            const theme = LEVEL_THEMES[level - 1];
+            document.getElementById('themeName').textContent = theme ? theme.name : '—';
+            document.getElementById('hitsDisplay').textContent = hitsMade + ' / ' + HITS_NEEDED;
+            document.getElementById('bullets').textContent = bulletsLeft;
+            document.getElementById('timer').textContent = timeLeft;
+        }
+
+        function gameTick() {
+            if (gameState !== 'playing') return;
+            timeLeft--;
+            updateUI();
+            if (timeLeft <= 0) {
+                gameState = 'levelFail';
+                document.getElementById('gameOver').textContent = 'Time\'s up! Restart level or game.';
+                clearInterval(gameTimer);
+                return;
+            }
+            if (hitsMade >= HITS_NEEDED) {
+                level++;
+                if (level > 10) {
+                    gameState = 'gameOver';
+                    document.getElementById('gameOver').textContent = 'You completed all 10 levels!';
+                    clearInterval(gameTimer);
+                    return;
+                }
+                startLevel();
+            }
+        }
+
+        function restartGame() {
+            gameState = 'playing';
+            level = 1;
+            document.getElementById('gameOver').textContent = '';
+            document.getElementById('restartGameBtn').textContent = 'Restart Game';
+            startLevel();
+            clearInterval(gameTimer);
+            gameTimer = setInterval(gameTick, 1000);
+        }
+
+        function restartLevel() {
+            if (gameState !== 'playing' && gameState !== 'levelFail') return;
+            document.getElementById('gameOver').textContent = '';
+            gameState = 'playing';
+            startLevel();
+            clearInterval(gameTimer);
+            gameTimer = setInterval(gameTick, 1000);
+        }
+
+        // ============================================
+        // RENDER LOOP
+        // ============================================
+
+        let lastTime = performance.now();
+        function gameLoop(now) {
+            const dt = now - lastTime;
+            lastTime = now;
+
+            const theme = LEVEL_THEMES[level - 1];
+            if (theme) theme.bg();
+            else {
+                ctx.fillStyle = '#87CEEB';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+
+            // Draw obstacles first (they're in front)
+            drawObstacles();
+
+            if (gameState === 'playing') {
+                updateTarget(dt);
+                if (target.visible) {
+                    // Draw target on top of obstacles (original behavior)
+                    const facingRight = target.vx >= 0;
+                    drawStickmanRunner(target.x, target.y, target.size, target.walkPhase, facingRight);
+                }
+            }
+
+            if (gameState === 'menu') {
+                ctx.fillStyle = '#333';
+                ctx.font = 'bold 32px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('Click "Restart Game" to start', canvas.width / 2, canvas.height / 2);
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ============================================
+        // EVENTS
+        // ============================================
+
+        canvas.addEventListener('click', (e) => {
+            if (gameState !== 'playing') return;
+            if (bulletsLeft <= 0) return;
+
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            bulletsLeft--;
+            triggerClickFlash(e.clientX, e.clientY);
+
+            if (checkHit(mouseX, mouseY)) {
+                hitsMade++;
+                playWoundedSound();
+                target.visible = false;
+                target.visibleTimer = Date.now();
+            } else {
+                playMissSound();
+            }
+
+            updateUI();
+
+            if (bulletsLeft <= 0 && hitsMade < HITS_NEEDED) {
+                gameState = 'levelFail';
+                document.getElementById('gameOver').textContent = 'Out of bullets! Restart level or game.';
+                clearInterval(gameTimer);
+            } else if (hitsMade >= HITS_NEEDED) {
+                level++;
+                if (level > 10) {
+                    gameState = 'gameOver';
+                    document.getElementById('gameOver').textContent = 'You completed all 10 levels!';
+                    clearInterval(gameTimer);
+                } else {
+                    startLevel();
+                    clearInterval(gameTimer);
+                    gameTimer = setInterval(gameTick, 1000);
+                }
+            }
+        });
+
+        document.getElementById('restartGameBtn').addEventListener('click', restartGame);
+        document.getElementById('restartLevelBtn').addEventListener('click', restartLevel);
+
+        initAudio();
+        updateUI();
+        requestAnimationFrame(gameLoop);
+    </script>
+</body>
+</html>
